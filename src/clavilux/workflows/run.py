@@ -62,7 +62,7 @@ from .records import (
     WorktreeLine,
 )
 from .scheduler import Scheduler
-from .script import Script, ScriptError, ScriptLimit, Where
+from .script import NOWHERE, Script, ScriptError, ScriptLimit, Where
 from .script.interpret import Counters, Interpreter
 from .script.values import to_data
 from .spending import SpendHeld, SpendPermit, SpendScope, SpendSnapshot, refused_before_generation
@@ -503,6 +503,18 @@ class Run:
             raise ScriptError("WorkflowError", str(error), where) from error
         return str(mapped)
 
+    def _check_output_budget(self, where: Where) -> None:
+        if self.budget_total is None:
+            return
+        output = self._deps.task_output(self)
+        if output >= self.budget_total:
+            raise ScriptError(
+                "BudgetExceeded",
+                f"the task's output budget is spent: {output} of {self.budget_total} output "
+                "tokens. Return what you have, and log what is left out.",
+                where,
+            )
+
     async def call(self, request: AgentCall, where: Where) -> AgentResult:
         """Admit a call once, then let the scheduler determine its delivery time."""
         async with self._issue:
@@ -529,23 +541,11 @@ class Run:
                 self.log(reason)
                 raise ScriptError("WorkflowError", reason, where)
             if decision.cached is None:
-                output = self._deps.task_output(self)
-                if self.budget_total is not None and output >= self.budget_total:
-                    raise ScriptError(
-                        "BudgetExceeded",
-                        f"the budget of {self.budget_total} output tokens is spent: "
-                        f"{output} so far. Return what you have, and log what is left out.",
-                        where,
-                    )
-                permit = await self._permit(None)
+                permit = await self._permit(None, where=where)
                 await permit.release()
             await self._wait_running()
-            if (
-                decision.cached is None
-                and self.budget_total is not None
-                and self._deps.task_output(self) >= self.budget_total
-            ):
-                raise ScriptError("BudgetExceeded", "the task's output budget is spent", where)
+            if decision.cached is None:
+                self._check_output_budget(where)
             assert self._keys.key(content) == key
             # A prompt that a person gave this call in the resumed run is its prompt again;
             # the key stays the script's, so that the result stays under it (§17.4).
@@ -1625,13 +1625,17 @@ class Run:
         """Reserve task and chain allowance around one actual model request."""
         return await self._permit(key)
 
-    async def _permit(self, key: str | None) -> SpendPermit:
+    async def _permit(self, key: str | None, *, where: Where = NOWHERE) -> SpendPermit:
         while True:
             if key is None:
                 await self._wait_running()
             else:
                 await self.gate(key)
             await self._accounted()
+            # Only an unissued call needs admission. Other work can spend its remaining
+            # output budget while it waits for a pause or a spending hold to end.
+            if key is None:
+                self._check_output_budget(where)
             try:
                 permit = await self._deps.spending.claim(
                     self._spend,

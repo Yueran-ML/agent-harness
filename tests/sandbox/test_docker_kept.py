@@ -2138,9 +2138,10 @@ async def test_a_command_gets_its_input_and_the_variables_that_the_config_names(
 async def test_what_asks_the_engine_gets_no_secret_of_this_program(
     provider: Docker, engine: Engine, session: Session, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The drawing and media suites use the same prefix the stand-in records.
-    monkeypatch.delenv("CLAVILUX_TEST_ADAPTER", raising=False)
-    monkeypatch.delenv("CLAVILUX_TEST_FFMPEG", raising=False)
+    # The stand-in records this entire prefix, including flags set by the CI runner.
+    for name in tuple(os.environ):
+        if name.startswith("CLAVILUX_TEST_"):
+            monkeypatch.delenv(name)
     monkeypatch.setenv("CLAVILUX_TEST_TOKEN", "a-secret")
     monkeypatch.setenv("CLAVILUX_TEST_PLAIN", "no-secret")
 

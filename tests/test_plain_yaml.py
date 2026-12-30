@@ -5,6 +5,7 @@ import time
 import pytest
 
 from clavilux.plain_yaml import PlainYamlError, load
+from support.timestamps import timestamp_error
 
 
 def refused(text: str) -> PlainYamlError:
@@ -104,17 +105,11 @@ def test_what_is_nested_too_deeply_is_told_as_that() -> None:
     assert str(error) == "depth"
 
 
-@pytest.mark.parametrize(
-    ("text", "said"),
-    [
-        ("when: 2024-13-45\n", "month must be in 1..12"),
-        ("when: 2024-01-01 25:00:00\n", "hour must be in 0..23"),
-    ],
-)
-def test_a_value_that_cannot_be_made_is_told_as_that(text: str, said: str) -> None:
-    error = refused(text)
+@pytest.mark.parametrize("value", ["2024-13-45", "2024-01-01 25:00:00"])
+def test_a_value_that_cannot_be_made_is_told_as_that(value: str) -> None:
+    error = refused(f"when: {value}\n")
 
-    assert (error.kind, error.said, error.line) == ("value", said, None)
+    assert (error.kind, error.said, error.line) == ("value", timestamp_error(value), None)
 
 
 @pytest.mark.parametrize(

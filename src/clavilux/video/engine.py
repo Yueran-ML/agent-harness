@@ -7447,22 +7447,24 @@ def _ended(
             raise EngineError(str(told["error"]), code=UNSTARTED, data={"exit_code": code})
     shown = f"0x{code:08X}" if code > 0xFFFF else str(code)
     why = f"the engine program {program} ended with exit code {shown} before it listened"
-    if logged:
-        detail = b"\n".join(logged)[-2000:].decode(errors="replace").strip()
-        if detail:
-            why += f": {detail}"
     if sys.platform == "win32" and code == _LIBRARIES_MISSING:  # pragma: windows only
         why += (
             ": the libraries of FFmpeg that it reads media with (avcodec, avformat, avutil, "
             "swscale) are neither beside it, nor on the search path, nor in the bin of "
             "FFMPEG_DIR"
         )
-    if code == -signal.SIGABRT and (unloaded := _not_loaded(logged)):  # pragma: posix only
-        why += (
-            f": dyld could not load {unloaded}; the libraries of FFmpeg that it reads media "
-            "with (avcodec, avformat, avutil, swscale) are looked for beside it, where the "
-            "build of FFmpeg that it was linked with put them, and in the lib of FFMPEG_DIR"
-        )
+    elif code == -signal.SIGABRT:
+        # Report a missing library once, without copying a crash log into the message.
+        if unloaded := _not_loaded(logged):
+            why += (
+                f": dyld could not load {unloaded}; the libraries of FFmpeg that it reads media "
+                "with (avcodec, avformat, avutil, swscale) are looked for beside it, where the "
+                "build of FFmpeg that it was linked with put them, and in the lib of FFMPEG_DIR"
+            )
+    elif logged:
+        detail = b"\n".join(logged)[-2000:].decode(errors="replace").strip()
+        if detail:
+            why += f": {detail}"
     raise EngineError(why, code=UNSTARTED, data={"exit_code": code})
 
 

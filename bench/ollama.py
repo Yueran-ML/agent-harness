@@ -88,13 +88,7 @@ class Ollama:
         loop = asyncio.get_running_loop()
         until = loop.time() + self.seconds
         async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
-            while loop.time() < until:
-                if process.returncode is not None:
-                    code = process.returncode
-                    self._process = None
-                    raise OSError(
-                        f"Ollama exited on port {self.port} with status {code}. See stderr."
-                    )
+            while process.returncode is None and loop.time() < until:
                 try:
                     answer = await client.get(f"http://127.0.0.1:{self.port}/api/version")
                 except httpx.HTTPError:
@@ -102,7 +96,12 @@ class Ollama:
                 if answer is not None and answer.status_code == 200:
                     return self
                 await asyncio.sleep(0.2)
+        # The child can exit during the final probe. Read its status before stopping
+        # a server which is still running but never answered.
+        code = process.returncode
         await self.__aexit__(None, None, None)
+        if code is not None:
+            raise OSError(f"Ollama exited on port {self.port} with status {code}. See stderr.")
         raise RuntimeError(
             f"ollama did not answer on port {self.port} within {self.seconds:g} seconds"
         )

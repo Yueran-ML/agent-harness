@@ -43,15 +43,16 @@ from clavilux.todo import TodoWriteEvent
 from clavilux.token_meter import estimate
 from support.launch import KINDS, profile
 
-WINDOW = 15_000
-"""How much the model of the first run takes: 11250 tokens may be filled.
+WINDOW = 16_384
+"""The model of the first run has room for four files, but not five.
 
 What the model is sent beside the conversation, its instructions and the
-tools, comes to some three thousand tokens. A window has to be several times
+tools, comes to some four thousand tokens. A window has to be several times
 that for the numbers of a real model to hold in small: the part that is
 summed up is then more than half of what the model takes, as it is when a
 real conversation comes near a real limit.
 """
+THRESHOLD = WINDOW * 3 // 4  # The default headroom reserves a quarter of the window.
 
 TREES = ("alder", "birch", "cedar", "elm", "fir", "hazel")
 TASK = "Read the six files about trees, and say which trees they are about."
@@ -174,10 +175,10 @@ def test_a_conversation_that_outgrows_its_model_is_summed_up_and_goes_on(
     assert isinstance(summed, CompactionSummaryEvent)
     assert isinstance(over, CompactionEndEvent)
     assert (begun.why, over.why) == ("pressure", "pressure")
-    assert begun.tokens > 11_250
+    assert begun.tokens > THRESHOLD
     assert (over.outcome.trimmed, over.outcome.summarised, over.outcome.error) == (0, 9, None)
     assert over.outcome.before == begun.tokens
-    assert over.outcome.after < 11_250 // 2 + 2000
+    assert over.outcome.after < THRESHOLD // 2 + 2000
     steps = [event.seq for event in events if isinstance(event.data, StepStartEvent)]
     assert len(steps) == 8
     assert steps[5] < at["compaction/start"] < at["compaction/end"] < steps[6]

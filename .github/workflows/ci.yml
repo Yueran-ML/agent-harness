@@ -322,7 +322,7 @@ jobs:
   # against, whose ffmpeg makes the proxies, and a static GPL build, whose ffmpeg makes the media of
   # the tests (CLAVILUX_FFMPEG). That ffmpeg has to be of the version of the libav linked, since it
   # also decodes the frames that the decoders of libav are compared with (DNxHR is decoded otherwise
-  # by 8.1 than by 9.0), and it needs libaom, which the AVIF of the tests of photos are made with.
+  # by 8.1 than by 9.0). The tests make AVIF with libaom and WebP with libwebp.
   # The runner sets CI: there the test of sixteen tracks at eight times measures and does not
   # judge. .github/scripts/engine-macos.sh takes the same steps, in the same order, on a Mac.
   engine-macos:
@@ -358,7 +358,7 @@ jobs:
       # The libraries that the two builds of FFmpeg link: there whether the builds are made now or
       # come from the cache.
       - name: Libraries of Homebrew
-        run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx
+        run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx webp
 
       # The key is made of what build-ffmpeg.sh says the builds depend on: the source, the script,
       # the compiler and the versions of the formulae that they link. No folder on the way to
@@ -600,7 +600,7 @@ jobs:
 
       # The libraries that the two builds of FFmpeg link, as in the job engine-macos.
       - name: Libraries of Homebrew
-        run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx
+        run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx webp
 
       - name: FFmpeg 9.0 for macOS, its key in the cache
         if: runner.os == 'macOS'

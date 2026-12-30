@@ -455,9 +455,12 @@ def test_the_model_is_told_where_it_runs_and_what_it_may_do(program: Program) ->
     ]
 
 
-HELD_IN_PART = (
-    "commands are held: in part. A command may "
-    "still reach more than the mode of the sandbox allows."
+# Before the first mount only Windows still needs to check for filesystem aliases.
+INITIAL_DOCKER_HOLD = (
+    "commands are held: in part. A command may still reach more than the mode of the sandbox "
+    "allows."
+    if sys.platform == "win32"
+    else "commands are held: fully. A command can do no more than the mode of the sandbox allows."
 )
 NOT_HELD = (
     "commands are held: not at all. A command can do whatever the user of this machine can do."
@@ -471,7 +474,7 @@ def test_the_command_line_names_a_container_as_the_place_of_the_commands(
     program.run(flags=("--sandbox", "docker"))
 
     told = program.told("context/runtime")[0].split("\n")
-    assert HELD_IN_PART in told
+    assert INITIAL_DOCKER_HOLD in told
     assert "commands are run by: the tool bash" in told
     assert any(
         line.startswith("commands run in: a Linux container of the image python:3.12, ")
@@ -489,7 +492,7 @@ def test_the_environment_names_what_runs_the_commands(
 
     program.run()
 
-    assert HELD_IN_PART in program.told("context/runtime")[0].split("\n")
+    assert INITIAL_DOCKER_HOLD in program.told("context/runtime")[0].split("\n")
 
 
 def test_the_command_line_counts_for_more_than_the_environment(

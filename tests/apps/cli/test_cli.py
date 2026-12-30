@@ -66,6 +66,13 @@ async def left(running: "asyncio.Future[int]") -> int:
     return await asyncio.wait_for(running, 5)
 
 
+async def idle_after(at: Desk, cli: Frontend, text: str) -> None:
+    """A reply or command can print its last line before the prompt is ready again."""
+    assert isinstance(cli, clavilux.apps.cli.Cli)
+    await at.sees(text)
+    await until(lambda: "esc stops" not in cli.status_line())
+
+
 class Slow:
     """A command that has the agent do something, which takes until it is let go or stopped.
 
@@ -325,11 +332,11 @@ async def test_another_model_can_be_named_and_the_next_request_goes_to_it(
         running = asyncio.ensure_future(cli.run())
 
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, cli, "One.\n")
         at.enter("/model")
         await at.sees(f"The model is {MODEL.model}. Another one is named with /model ID.\n")
         at.enter("/model other-model")
-        await at.sees("The model is other-model from the next request on.\n")
+        await idle_after(at, cli, "The model is other-model from the next request on.\n")
         # The line below the prompt names the model that the next request goes to.
         assert cli.status_line().split(" | ")[0] == "other-model"
         at.enter("Second.")
@@ -356,7 +363,7 @@ async def test_how_hard_the_model_thinks_is_chosen_and_kept_when_the_model_is_na
         at.enter("/effort max")
         await at.sees("The effort is max from the next request on.\n")
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, cli, "One.\n")
         at.enter("/effort ultra")
         await at.sees("The effort is ultra from the next request on.\n")
         at.enter("/model deep-2")
@@ -365,7 +372,7 @@ async def test_how_hard_the_model_thinks_is_chosen_and_kept_when_the_model_is_na
         spec = agent_of(harness).spec.model
         assert (spec.model, spec.reasoning) == ("deep-2", "max")
         at.enter("Second.")
-        await at.sees("Two.\n")
+        await idle_after(at, cli, "Two.\n")
         at.enter("/effort low")
         await at.sees("The effort is low from the next request on.\n")
         # A session that is begun next begins with both.
@@ -419,7 +426,7 @@ async def test_the_terminal_asks_what_the_config_asks_until_a_level_is_chosen(
         running = asyncio.ensure_future(cli.run())
 
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, cli, "One.\n")
         at.enter("/effort default")
         await at.sees("The effort is default from the next request on.\n")
         at.enter("Second.")
@@ -443,7 +450,7 @@ async def test_the_terminal_offers_a_service_of_the_style_of_openai_the_level_of
         at.enter("/effort")
         await at.sees("The effort is high. This service offers default, high and ultra.")
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, cli, "One.\n")
         at.enter("/effort ultra")
         await at.sees("The effort is ultra from the next request on.\n")
         at.enter("Second.")
@@ -468,15 +475,15 @@ async def test_a_model_that_is_named_has_the_window_of_the_first_model_only_wher
         shown: list[list[str]] = []
 
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, cli, "One.\n")
         shown.append(cli.status_line().split(" | ")[:2])
         at.enter("/model other-model")
-        await at.sees("The model is other-model from the next request on.\n")
+        await idle_after(at, cli, "The model is other-model from the next request on.\n")
         shown.append(cli.status_line().split(" | ")[:2])
         at.enter("Second.")
-        await at.sees("Two.\n")
+        await idle_after(at, cli, "Two.\n")
         at.enter(f"/model {MODEL.model}")
-        await at.sees(f"The model is {MODEL.model} from the next request on.\n")
+        await idle_after(at, cli, f"The model is {MODEL.model} from the next request on.\n")
         shown.append(cli.status_line().split(" | ")[:2])
         at.enter("Third.")
         await at.sees("Three.\n")
@@ -499,10 +506,11 @@ async def test_a_model_that_is_named_has_the_window_of_the_first_model_only_wher
 async def test_a_new_session_can_be_begun_without_leaving(harness: Harness) -> None:
     harness.model.add(Reply(text="One."), Reply(text="Two."))
     with desk() as at:
-        running = asyncio.ensure_future((await frontend(harness, at, session_id="first")).run())
+        cli = await frontend(harness, at, session_id="first")
+        running = asyncio.ensure_future(cli.run())
 
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, cli, "One.\n")
         at.enter("/new")
         await at.sees("A new session begins: ")
         at.enter("Second.")
@@ -534,7 +542,7 @@ async def test_the_conversation_can_go_on_in_a_copy_of_its_session(harness: Harn
         running = asyncio.ensure_future(interface.run())
 
         at.enter("First.")
-        await at.sees("One.\n")
+        await idle_after(at, interface, "One.\n")
         at.enter("/fork")
         await at.sees("The session first stays as it was.\n")
         # The session that the conversation left is closed, and its agent is gone.

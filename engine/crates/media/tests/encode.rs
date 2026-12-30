@@ -1327,9 +1327,7 @@ fn has_media_foundation() -> bool {
 /// VideoToolbox allowed the processor, on macOS, after the graphics: every frame is there with
 /// its number, in H.264 of 8 bits and HEVC of 10, as the graphics writes them. H.264 wider than
 /// the graphics of a Mac encodes opens with it alone, and the writer, which chooses as an export
-/// chooses, writes every frame of it with Apple's encoder on the processor and with no encoder
-/// before it. So every Mac writes H.264 and HEVC of its own, with the graphics or without, as
-/// Windows writes H.264.
+/// chooses, records the failed hardware probe and writes every frame on the processor.
 #[cfg(target_os = "macos")]
 #[test]
 fn videotoolbox_allowed_the_processor_writes_what_the_graphics_of_a_mac_does_not() {
@@ -1366,7 +1364,11 @@ fn videotoolbox_allowed_the_processor_writes_what_the_graphics_of_a_mac_does_not
     let tags = ColorTags::default();
     let mut writer = Writer::create_with(&file, wide, None, &tags, &plain).unwrap();
     assert_eq!(writer.encoder(), software);
-    assert!(writer.fallbacks().is_empty(), "{:?}", writer.fallbacks());
+    assert!(
+        matches!(writer.fallbacks(), [(EncoderPath::VideoToolbox, why)] if !why.is_empty()),
+        "{:?}",
+        writer.fallbacks()
+    );
     let mut picture = coloured(4352, 256, 8);
     for frame in 0..30 {
         stamp(&mut picture, frame);

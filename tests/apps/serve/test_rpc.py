@@ -244,6 +244,25 @@ def test_a_line_that_is_nested_more_deeply_than_can_be_read_says_so() -> None:
     )
 
 
+@pytest.mark.parametrize(("start", "end"), [(b"[", b"]"), (b'{"key":', b"}")])
+def test_nesting_counts_the_message_and_its_params(start: bytes, end: bytes) -> None:
+    def line(levels: int) -> bytes:
+        value = start * levels + b"0" + end * levels
+        return b'{"jsonrpc":"2.0","id":1,"method":"m","params":{"p":' + value + b"}}"
+
+    assert isinstance(parsed(line(510)), Request)
+    with pytest.raises(MalformedLineError) as refusal:
+        parsed(line(511))
+    assert refusal.value.code == PARSE_ERROR
+    assert refusal.value.message == "The line is nested more deeply than this program reads."
+
+
+def test_many_siblings_and_brackets_in_text_do_not_count_as_nesting() -> None:
+    params = {"text": '"\\' + "[{" * 1000 + "\\", "items": [{"n": n} for n in range(1000)]}
+    line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "m", "params": params})
+    assert parsed(line.encode()) == Request(1, "m", params)
+
+
 def test_a_whole_number_that_is_too_long_to_be_read_says_so() -> None:
     line = b'{"jsonrpc":"2.0","id":' + b"7" * 5000 + b',"method":"shutdown"}'
 

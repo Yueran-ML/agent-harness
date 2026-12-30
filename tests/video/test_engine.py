@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1735,13 +1736,24 @@ async def test_an_engine_that_dyld_could_not_load_is_said_to_lack_a_library_and_
     assert (failed.value.code, failed.value.data) == (UNSTARTED, {"exit_code": -6})
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="SIGABRT, a signal of Unix")
 def test_what_dyld_said_of_a_library_is_told_as_far_as_it_was_logged() -> None:
     # As dyld of macOS 11 and before says it, with no number, and cut short before the reason.
     logged = [b'{"event": "not dyld"}', b"dyld: Library not loaded: @rpath/libavutil.61.dylib"]
 
-    with pytest.raises(EngineError, match=r"could not load @rpath/libavutil\.61\.dylib; the li"):
-        engine._ended("e", -6, logged)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(
+        EngineError,
+        match=r"before it listened: dyld could not load @rpath/libavutil\.61\.dylib; the li",
+    ):
+        engine._ended("e", -signal.SIGABRT, logged)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_an_unexplained_engine_exit_includes_only_the_tail_of_stderr() -> None:
+    logged = [b"earlier", b"x" * 1995 + b"cause"]
+    with pytest.raises(EngineError) as failed:
+        engine._ended("e", 5, logged)  # pyright: ignore[reportPrivateUsage]
+    assert str(failed.value) == (
+        "the engine program e ended with exit code 5 before it listened: " + logged[-1].decode()
+    )
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a job of Windows")

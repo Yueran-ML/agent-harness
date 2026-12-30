@@ -29,7 +29,7 @@ set -euo pipefail
 
 ffmpeg_version=9.0.3
 ocio_version=2.6.0
-formulae=(pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx)
+formulae=(pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx webp)
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 scripts="$root/.github/scripts"

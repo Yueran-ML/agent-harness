@@ -894,6 +894,17 @@ pub(super) mod tests {
             .unwrap()
             .unwrap();
         assert_frame(&first, 0);
+        let path = sources.lock().slots[0]
+            .reader
+            .as_ref()
+            .unwrap()
+            .decoder
+            .path_used();
+        let software = path == clavilux_media::HardwarePath::Software;
+        assert_eq!(sessions.open(), usize::from(!software));
+        // A software decoder gives the session back immediately. On a machine without
+        // acceleration, occupy it here so the export still faces a full pool.
+        let reserved = software.then(|| sessions.take().unwrap());
         assert_eq!(sessions.open(), 1);
         media.id = "m2".into();
         let second = export.picture(&media, "b", ticks(&media, 3), false, false);
@@ -906,6 +917,7 @@ pub(super) mod tests {
         );
         drop(pool);
         drop(sources);
+        drop(reserved);
         assert_eq!(
             sessions.open(),
             0,

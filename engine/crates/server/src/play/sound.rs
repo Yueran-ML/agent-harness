@@ -2112,6 +2112,7 @@ mod tests {
         wait("the first graph", || ready(&mut playback));
         let played = |output: &Output| output.played(Instant::now()).unwrap_or(0);
         wait("loud for 300 ms", || played(&output) > 14_400);
+        let session = output.session();
         // The fader touched at −40 dB, in place of its lane.
         let a1 = Owner::Track("A1".into());
         playback.hold(&a1, "fader_db", Live::Hold(-40.0), (-40.0, 0.0));
@@ -2130,19 +2131,19 @@ mod tests {
         // Let go at once: the lane, 0 dB, again.
         playback.release(&a1, "fader_db", 0, 0.0);
         let released = played(&output);
-        wait("200 ms after the release", || {
-            played(&output) > released + 9_600
+        // The clock can run ahead of the device. Wait for the whole stereo window
+        // to reach the capture before stopping playback.
+        let file = crate::audio::capture_file(&path, session);
+        let end = released + 9_600;
+        let bytes = u64::try_from(end).unwrap() * 8;
+        wait("200 ms captured after the release", || {
+            played(&output) > end && std::fs::metadata(&file).is_ok_and(|meta| meta.len() >= bytes)
         });
+        assert_eq!(output.session(), session);
+        assert_eq!(output.capture_dropped(), 0);
         playback.stop();
         drop(output);
-        let left: Vec<f32> = std::fs::read(crate::audio::capture_file(&path, 1))
-            .unwrap()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|word| f32::from_le_bytes(*word))
-            .step_by(2)
-            .collect();
+        let left = captured(&path, session);
         let rms = |from: i64, to: i64| {
             let part = &left[usize::try_from(from).unwrap()..usize::try_from(to).unwrap()];
             (part.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>() / part.len() as f64).sqrt()
@@ -2151,7 +2152,7 @@ mod tests {
         // From well after the swap to the release (the release is heard some 30 ms after it is
         // sent), and from 100 ms after the release.
         let held = rms(swapped + 7_200, released - 2_400);
-        let back = rms(released + 4_800, released + 9_600);
+        let back = rms(released + 4_800, end);
         let db = |level: f64| 20.0 * (level / loud).log10();
         assert!(loud > 0.01, "{loud}");
         assert!((db(held) + 40.0).abs() < 1.0, "held: {} dB", db(held));

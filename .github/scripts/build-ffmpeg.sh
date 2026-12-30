@@ -8,7 +8,7 @@
 #                   pkg-config finds it in <prefix>/lib/pkgconfig, and the engine and its tests
 #                   load its libraries by their install names, which are <prefix>/lib. Its ffmpeg
 #                   makes the proxies (CLAVILUX_PROXY_FFMPEG).
-#   --license gpl   The same source with x264, x265, libaom and libvpx too, and libav linked
+#   --license gpl   The same source with x264, x265, libaom, libvpx and libwebp, and libav linked
 #                   statically into ffmpeg and ffprobe, which alone are installed: the ffmpeg
 #                   that makes the media of the tests and decodes the frames that the decoders of
 #                   libav are compared with (CLAVILUX_FFMPEG), so it has to be of the version of
@@ -69,7 +69,7 @@ fi
 # without being asked for; it is named so that it is there wherever the build runs.
 case "$license" in
   lgpl) formulae=(dav1d lame opus svt-av1 xz) ;;
-  gpl) formulae=(aom dav1d lame libvpx opus svt-av1 x264 x265 xz) ;;
+  gpl) formulae=(aom dav1d lame libvpx opus svt-av1 webp x264 x265 xz) ;;
   *)
     echo "build-ffmpeg.sh: --license is lgpl or gpl" >&2
     exit 2
@@ -189,7 +189,7 @@ options=(
 )
 case "$license" in
   lgpl) options+=(--enable-shared --disable-static --install-name-dir="$prefix/lib") ;;
-  gpl) options+=(--disable-shared --enable-static --enable-gpl --enable-libx264 --enable-libx265 --enable-libaom --enable-libvpx) ;;
+  gpl) options+=(--disable-shared --enable-static --enable-gpl --enable-libx264 --enable-libx265 --enable-libaom --enable-libvpx --enable-libwebp) ;;
 esac
 (cd "$build_dir" && "$tree/configure" "${options[@]}")
 make -C "$build_dir" -j "$jobs"
@@ -226,7 +226,7 @@ case "$license" in
       fail "$ffmpeg loads libraries of libav, and is to have them linked in"
     fi
     [ -x "$prefix/bin/ffprobe" ] || fail "there is no ffprobe beside $ffmpeg"
-    needed=(libx264 libx265 libaom-av1 libvpx-vp9 prores_ks dnxhd ffv1 mpeg2video aac)
+    needed=(libx264 libx265 libaom-av1 libvpx-vp9 libwebp prores_ks dnxhd ffv1 mpeg2video aac)
     ;;
 esac
 for encoder in "${needed[@]}"; do
